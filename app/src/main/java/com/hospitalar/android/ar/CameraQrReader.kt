@@ -13,9 +13,8 @@ class CameraQrReader : AutoCloseable {
         .setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
 
     fun decode(luminance: ByteArray, width: Int, height: Int): QrRead? {
-        // Preserve finder/alignment points when ZXing can recover them; ML Kit handles more difficult frames.
-        val zxing = QrDecoder.decode(luminance,width,height)
-        if (zxing?.points?.size == 4) return zxing
+        // Prefer one wide-baseline corner detector for tracking; alternating estimators changes scale and tilt.
+        val zxing by lazy { QrDecoder.decode(luminance,width,height) }
         val nv21 = ByteArray(width*height*3/2) { 128.toByte() }
         luminance.copyInto(nv21)
         // Rotation 0 deliberately preserves the physical CPU-image coordinates used by the intrinsics.
@@ -26,6 +25,7 @@ class CameraQrReader : AutoCloseable {
             ?: found.firstOrNull { it.rawValue != null } ?: return zxing
         val text = barcode.rawValue ?: return null
         val points = barcode.cornerPoints?.map { Point2(it.x.toDouble(),it.y.toDouble()) }.orEmpty()
+        if(points.size!=4) return zxing ?: QrRead(text,points)
         val reference=try { if(text.startsWith("hospitalar://bed/")) QrDecoder.cornerReference(text) else emptyList() }
             catch(_: Exception) { emptyList() }
         return QrRead(text,points,reference)

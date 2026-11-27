@@ -37,6 +37,13 @@ class ArScannerView(private val activity: Activity,
     private var cameraRelativePose: Pose? = null
     private var cameraRelativeDisplayed: Pose? = null
     private var cameraRelativeAt = 0L
+    private val cameraPoseFilter=StablePoseFilter()
+    private val localPoseFilter=StablePoseFilter()
+    private var lastRawMeasurement: PoseEstimate?=null
+    private var lastStableMeasurement: PoseEstimate?=null
+    private var noiseSamples=0
+    private var rawMotion=0f
+    private var filteredMotion=0f
     private var rawProjection: FloatArray? = null
     private var configuredTexture = 0
     private var configuredRotation = -1
@@ -78,6 +85,7 @@ class ArScannerView(private val activity: Activity,
         queueEvent {
             selectedQr = null; releaseAnchor(); presence.clear()
             cameraRelativePose=null; cameraRelativeDisplayed=null; cameraRelativeAt=0L
+            clearPoseFilters()
             trackingRecovery.clear()
             readHint = ""; readHintUntil = 0L
             card?.recycle(); card = null; textureDirty = false
@@ -199,6 +207,7 @@ class ArScannerView(private val activity: Activity,
         } catch (e: Exception) { Log.w("HospitalARCamera","Camera calibration unavailable: ${e.javaClass.simpleName}") }
         val capturedGeneration = generation.get()
         val size = qrSizeMeters.toDouble()
+        val capturedProjection=rawProjection?.copyOf()
         decoder.execute {
             try {
                 val qr = reader.decode(bytes,w,h) ?: return@execute
@@ -213,6 +222,7 @@ class ArScannerView(private val activity: Activity,
                     if (selectedQr != qr.text) {
                         selectedQr = qr.text
                         releaseAnchor(); cameraRelativePose=null; cameraRelativeDisplayed=null; cameraRelativeAt=0L; presence.clear()
+                        clearPoseFilters()
                         card?.recycle(); card = null; textureDirty = false
                         hint("QR leído · consultando la cama")
                         activity.runOnUiThread { if (!closed) onQr(qr.text) }
@@ -225,7 +235,9 @@ class ArScannerView(private val activity: Activity,
                     referencePoints = QrDecoder.reference(qr.text); referenceText = qr.text
                 }
                 val cameraModel = QrGeometry.estimate(qr.reference ?: referencePoints,qr.points,
-                    focal[0].toDouble(),focal[1].toDouble(),center[0].toDouble(),center[1].toDouble(),size)
+                    focal[0].toDouble(),focal[1].toDouble(),center[0].toDouble(),center[1].toDouble(),size)?.let {
+                        if(capturedProjection!=null) CardOrientation.upright(it,capturedProjection) else it
+                    }
                 val world = if(capturedWorld!=null && cameraModel!=null)
                     FloatArray(16).also { Matrix.multiplyMM(it,0,capturedWorld,0,cameraModel,0) } else null
                 if (closed || capturedGeneration != generation.get()) return@execute
@@ -233,7 +245,12 @@ class ArScannerView(private val activity: Activity,
                     if (closed || capturedGeneration != generation.get()) return@queueEvent
                     if(cameraModel!=null && SystemClock.elapsedRealtime()-now<700) {
                         val observedCamera=pose(cameraModel)
-                        cameraRelativePose=cameraRelativePose?.let { consistentOrientation(observedCamera,it) } ?: observedCamera
+                        val consistent=cameraRelativePose?.let { consistentOrientation(observedCamera,it) } ?: observedCamera
+                        val raw=PoseEstimate(consistent.translation,consistent.rotationQuaternion)
+                        val distance=StablePoseFilter.length(raw.translation,floatArrayOf(0f,0f,0f))
+                        val stable=cameraPoseFilter.update(raw,distance,now)
+                        cameraRelativePose=Pose(stable.translation,stable.rotation)
+                        measureNoise(raw,stable)
                         cameraRelativeAt=now
                     }
                     if (world != null && SystemClock.elapsedRealtime()-now < 500) {
@@ -246,7 +263,10 @@ class ArScannerView(private val activity: Activity,
                         } else if(previousAnchor.trackingState==TrackingState.TRACKING) {
                             // Keep the ARCore anchor alive. Only adjust the card's local offset when the paper moves.
                             val consistent=consistentOrientation(observed,previousAnchor.pose.compose(targetLocalPose))
-                            targetLocalPose=previousAnchor.pose.inverse().compose(consistent)
+                            val local=previousAnchor.pose.inverse().compose(consistent)
+                            val distance=sqrt(cameraModel!![12]*cameraModel[12]+cameraModel[13]*cameraModel[13]+cameraModel[14]*cameraModel[14])
+                            val stable=localPoseFilter.update(PoseEstimate(local.translation,local.rotationQuaternion),distance,now)
+                            targetLocalPose=Pose(stable.translation,stable.rotation)
                         }
                         if (anchor?.trackingState==TrackingState.TRACKING) {
                             hint("QR localizado · seguimiento activo")
@@ -262,7 +282,26 @@ class ArScannerView(private val activity: Activity,
     }
     private fun releaseAnchor() {
         anchor?.detach(); anchor=null
+        localPoseFilter.clear()
         targetLocalPose=Pose.IDENTITY; displayedLocalPose=Pose.IDENTITY; lastRenderAt=0L
+    }
+    private fun clearPoseFilters() {
+        cameraPoseFilter.clear(); localPoseFilter.clear()
+        lastRawMeasurement=null; lastStableMeasurement=null; noiseSamples=0; rawMotion=0f; filteredMotion=0f
+    }
+    private fun measureNoise(raw: PoseEstimate,stable: PoseEstimate) {
+        if(!BuildConfig.DEBUG) return
+        val previousRaw=lastRawMeasurement; val previousStable=lastStableMeasurement
+        if(previousRaw!=null && previousStable!=null) {
+            rawMotion+=StablePoseFilter.length(raw.translation,previousRaw.translation)
+            filteredMotion+=StablePoseFilter.length(stable.translation,previousStable.translation)
+            noiseSamples++
+            if(noiseSamples>=20) {
+                Log.d("HospitalARTracking","Pose motion mm/update raw=${rawMotion*1000/noiseSamples}, filtered=${filteredMotion*1000/noiseSamples}")
+                noiseSamples=0; rawMotion=0f; filteredMotion=0f
+            }
+        }
+        lastRawMeasurement=raw; lastStableMeasurement=stable
     }
     private fun blend(from: Pose,to: Pose,alpha: Float)=Pose(
         PoseBlend.translation(from.translation,to.translation,alpha),
