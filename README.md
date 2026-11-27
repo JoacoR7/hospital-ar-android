@@ -24,7 +24,7 @@ El redirect es **`hospitalar://oauth2redirect`**, ya declarado en `hospital-ar-i
 
 Los tokens se mantienen sólo en memoria y se renuevan antes de consultar la API. Al finalizar el proceso hay que iniciar sesión otra vez. **Cerrar sesión** elimina el estado de autenticación de esta app; no cierra la sesión del navegador en el proveedor. Cambiar de API, issuer o cliente elimina la sesión anterior.
 
-El APK de desarrollo acepta HTTP sólo para loopback y direcciones IPv4 privadas, mediante una validación adicional del cliente. La variante `release` exige HTTPS. La app no guarda fichas clínicas en disco ni escribe sus contenidos o tokens en logs; las capturas de pantalla están bloqueadas.
+El APK de desarrollo acepta HTTP sólo para loopback y direcciones IPv4 privadas, mediante una validación adicional del cliente. La variante `release` exige HTTPS. La app no guarda fichas clínicas en disco ni escribe sus contenidos o tokens en logs. El APK de desarrollo permite capturas y grabaciones de pantalla para presentar el trabajo; la variante `release` las bloquea mediante `FLAG_SECURE`.
 
 ## Qué implementa la realidad aumentada
 
