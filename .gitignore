@@ -1,0 +1,14 @@
+.gradle/
+.gradle-user-home/
+.kotlin/
+.android/
+.idea/
+/Builds/
+local.properties
+**/build/
+*.iml
+*.jks
+*.keystore
+*.log
+backend-verification.pid
+backend-contract-response.json

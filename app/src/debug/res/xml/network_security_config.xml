@@ -1,0 +1,4 @@
+<!-- Sólo el APK de desarrollo acepta HTTP. El cliente lo limita a IPs privadas/loopback. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
