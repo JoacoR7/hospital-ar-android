@@ -5,7 +5,7 @@ import org.json.JSONObject
 data class ClinicalModule(val title: String, val body: String)
 data class ClinicalRecord(
     val bed: String, val location: String, val name: String,
-    val demographics: String, val updated: String, val modules: List<ClinicalModule>
+    val demographics: String, val updated: String, val modules: List<ClinicalModule>, val patientId: String? = null
 ) {
     companion object {
         fun parse(json: JSONObject): ClinicalRecord {
@@ -37,7 +37,7 @@ data class ClinicalRecord(
                     ClinicalModule("Tratamiento", list("currentTreatment")),
                     ClinicalModule("Indicaciones", list("indications")),
                     ClinicalModule("Estudios positivos", list("positiveStudies"))
-            ))
+            ),patient.optString("patientId").takeIf { it.isNotBlank() && it!="null" })
         }
     }
 }

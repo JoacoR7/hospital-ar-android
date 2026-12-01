@@ -19,6 +19,7 @@ import com.hospitalar.android.ar.ArScannerView
 import com.hospitalar.android.auth.LoginSession
 import com.hospitalar.android.data.*
 import com.hospitalar.android.ui.CardPainter
+import com.hospitalar.android.ui.PatientRecordDialog
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -33,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var next: Button
     private lateinit var refresh: Button
     private lateinit var fullRecord: Button
+    private lateinit var historyFiles: Button
+    private var recordDialog: PatientRecordDialog?=null
     private val requests = Executors.newSingleThreadExecutor()
     private val preferences by lazy { getSharedPreferences("connection",MODE_PRIVATE) }
     private var session: Session? = null
@@ -106,11 +109,14 @@ class MainActivity : Activity() {
         actions.addView(refresh,LinearLayout.LayoutParams(0,-2,1f))
         actions.addView(button("Nuevo QR") { clear(); scanner.reset() },LinearLayout.LayoutParams(0,-2,1f))
         bottom.addView(actions)
+        historyFiles=button("Historia clínica y archivos") { showHistory() }
+        bottom.addView(historyFiles)
         overlay.addView(bottom)
         setContentView(root)
         clear()
     }
     private fun load(qr: String) {
+        if(qr!=currentQr) { recordDialog?.close(); recordDialog=null }
         val id=++requestId
         currentQr=qr; record=null; scanner.setCard(null)
         patientTitle.text="Consultando cama…"; message.text="Buscando la ficha actual en el servidor."
@@ -155,6 +161,7 @@ class MainActivity : Activity() {
         val available=data!=null
         previous.isEnabled=false; next.isEnabled=false
         fullRecord.isEnabled=available; refresh.isEnabled=currentQr!=null
+        historyFiles.isEnabled=data?.patientId!=null
         if (data==null) { pages.text=""; return }
         val count=CardPainter.pages(data,moduleIndex).size
         pageIndex=pageIndex.coerceIn(0,count-1)
@@ -165,6 +172,7 @@ class MainActivity : Activity() {
         scanner.setCard(CardPainter.draw(data,moduleIndex,pageIndex))
     }
     private fun clear() {
+        recordDialog?.close(); recordDialog=null
         requestId++; currentQr=null; record=null; moduleIndex=0; pageIndex=0
         patientTitle.text="Escaneá una cama"
         message.text="Enfocá el QR completo, incluido su margen blanco."
@@ -182,6 +190,13 @@ class MainActivity : Activity() {
         body.addView(label("Actualizado: ${data.updated}",12,Color.LTGRAY))
         AlertDialog.Builder(this).setTitle("${data.bed} · ${data.name}")
             .setView(ScrollView(this).apply { addView(body) }).setPositiveButton("Cerrar",null).show()
+    }
+    private fun showHistory() {
+        val data=record ?: return
+        val id=data.patientId ?: return
+        val base=EndpointPolicy.validate(preferences.getString("api","").orEmpty(),BuildConfig.DEBUG)
+        recordDialog?.close()
+        recordDialog=PatientRecordDialog(this,HospitalApi(base),login::token).also { it.show(id,data.name) }
     }
     private fun settings() {
         if(settingsOpen || isDestroyed) return
@@ -284,6 +299,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onDestroy() {
+        recordDialog?.close(); recordDialog=null
         requestId++; requests.shutdownNow(); scanner.close(); session?.close(); login.close()
         super.onDestroy()
     }

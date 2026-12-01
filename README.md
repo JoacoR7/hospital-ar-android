@@ -13,6 +13,7 @@ El APK de desarrollo se genera en **`Builds/HospitalAR-Kotlin.apk`** al ejecutar
 5. Configurar el lado físico del QR **incluido todo su margen blanco**. El valor inicial es **10 cm**. Usar el PNG o SVG descargado del administrador, sin recortar el margen.
 6. Guardar y enfocar el QR completo con buena iluminación. La app envía `POST /api/v1/qr-scans` con `{"qrPublicId":"hospitalar://bed/…"}`. Los datos visibles provienen de esa respuesta.
 7. Elegir un módulo en la barra inferior. **Anterior/Siguiente** recorre las páginas de la tarjeta 3D. **Ver ficha** abre todos los módulos en una vista nativa desplazable. **Actualizar** vuelve a consultar el servidor. **Nuevo QR** borra la selección actual.
+8. Pulsar **Historia clínica y archivos** para consultar las entradas y los adjuntos actuales del paciente en el servidor. **Historia en PDF** abre la exportación; cada archivo tiene su botón **Ver**. El visor interno muestra PDF página a página, imágenes JPG/PNG y texto UTF-8. Usar **+ / −** para ampliar imágenes o PDF y desplazarse para leer.
 
 El backend en perfil `local` ya permite consultas sin sesión. Esto no es un modo demo de la app: se consulta el servidor por HTTP y se muestra su información actual. No se genera una ficha si el servidor no responde o rechaza el QR.
 
@@ -24,7 +25,7 @@ El redirect es **`hospitalar://oauth2redirect`**, ya declarado en `hospital-ar-i
 
 Los tokens se mantienen sólo en memoria y se renuevan antes de consultar la API. Al finalizar el proceso hay que iniciar sesión otra vez. **Cerrar sesión** elimina el estado de autenticación de esta app; no cierra la sesión del navegador en el proveedor. Cambiar de API, issuer o cliente elimina la sesión anterior.
 
-El APK de desarrollo acepta HTTP sólo para loopback y direcciones IPv4 privadas, mediante una validación adicional del cliente. La variante `release` exige HTTPS. La app no guarda fichas clínicas en disco ni escribe sus contenidos o tokens en logs. El APK de desarrollo permite capturas y grabaciones de pantalla para presentar el trabajo; la variante `release` las bloquea mediante `FLAG_SECURE`.
+El APK de desarrollo acepta HTTP sólo para loopback y direcciones IPv4 privadas, mediante una validación adicional del cliente. La variante `release` exige HTTPS. Las fichas y tokens no se guardan en disco ni se escriben en logs. Los PDF se abren usando un archivo temporal en la caché privada de la app, eliminado al cerrar el visor; los originales permanecen en la base del servidor. El APK de desarrollo permite capturas y grabaciones de pantalla para presentar el trabajo; la variante `release` las bloquea mediante `FLAG_SECURE`, también en los visores de archivos.
 
 ## Qué implementa la realidad aumentada
 

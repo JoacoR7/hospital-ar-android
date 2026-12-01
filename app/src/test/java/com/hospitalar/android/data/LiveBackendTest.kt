@@ -10,6 +10,20 @@ import java.net.URI
 
 /** Opt-in real HTTP verification against an isolated local Spring Boot instance. */
 class LiveBackendTest {
+    @Test fun opensHistoryAndReadsAnUploadedDocumentFromTheScannedPatient() {
+        val base=System.getenv("HOSPITAL_AR_TEST_API")
+        assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
+        val api=HospitalApi(base!!)
+        val patient=api.scan("hospitalar://bed/demo-bed-22",null)
+        assertNotNull(patient.patientId)
+        val history=api.history(patient.patientId!!,null)
+        assertEquals(patient.patientId,history.patientId)
+        if(history.documents.isNotEmpty()) {
+            val file=history.documents.first()
+            assertEquals(file.sizeBytes,api.document(history.patientId,file.id,null).size.toLong())
+        }
+        assertTrue(String(api.historyPdf(history.patientId,null).take(5).toByteArray(),Charsets.US_ASCII).startsWith("%PDF-"))
+    }
     @Test fun decodesTheActualQrImageServedByTheBackend() {
         val base=System.getenv("HOSPITAL_AR_TEST_API")
         assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
