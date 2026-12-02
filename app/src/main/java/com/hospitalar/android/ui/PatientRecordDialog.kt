@@ -12,7 +12,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
 
-class PatientRecordDialog(private val activity: Activity,private val api: HospitalApi,
+class PatientRecordDialog(private val activity: Activity,private val api: HospitalApi,private val medical: Boolean,
     private val token: ((String?,String?)->Unit)->Unit) {
     private val worker=Executors.newSingleThreadExecutor()
     private val dialog=Dialog(activity)
@@ -25,10 +25,10 @@ class PatientRecordDialog(private val activity: Activity,private val api: Hospit
     fun show(id: String,name: String) {
         patientId=id
         val root=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL; setPadding(26,28,26,22); setBackgroundColor(Color.rgb(9,25,34)) }
-        root.addView(text("Historia clínica y archivos",21,true)); root.addView(text(name,17))
+        root.addView(text(if(medical) "Historia clínica y archivos" else "Notas de enfermería y archivos",21,true)); root.addView(text(name,17))
         val actions=LinearLayout(activity)
         actions.addView(button("Actualizar") { load() })
-        actions.addView(button("Historia en PDF") { open("Historia clínica.pdf","application/pdf") { api.historyPdf(patientId,it) } })
+        if(medical) actions.addView(button("Historia en PDF") { open("Historia clínica.pdf","application/pdf") { api.historyPdf(patientId,it) } })
         actions.addView(button("Cerrar") { close() })
         root.addView(actions)
         message=text("",14); root.addView(message)
@@ -49,8 +49,8 @@ class PatientRecordDialog(private val activity: Activity,private val api: Hospit
                     activity.runOnUiThread { if(!closed && current==request) {
                         body.removeAllViews(); message.text="Información actual del servidor"
                         body.addView(text("Motivo de internación",18,true)); body.addView(text(data.reason,16))
-                        body.addView(text("Entradas de historia clínica",18,true))
-                        if(data.entries.isEmpty()) body.addView(text("Sin entradas adicionales.",15))
+                        body.addView(text(if(medical) "Entradas de historia clínica" else "Notas de enfermería",18,true))
+                        if(data.entries.isEmpty()) body.addView(text(if(medical) "Sin entradas adicionales." else "Sin notas de enfermería.",15))
                         data.entries.forEach { entry ->
                             body.addView(text(entry.title,17,true)); body.addView(text("${date(entry.occurredAt)} · ${entry.author}",13))
                             body.addView(text(entry.body,16))

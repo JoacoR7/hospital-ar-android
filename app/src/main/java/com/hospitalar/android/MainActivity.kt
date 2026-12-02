@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var refresh: Button
     private lateinit var fullRecord: Button
     private lateinit var historyFiles: Button
+    private lateinit var account: TextView
+    private lateinit var sessionButton: Button
     private var recordDialog: PatientRecordDialog?=null
     private val requests = Executors.newSingleThreadExecutor()
     private val preferences by lazy { getSharedPreferences("connection",MODE_PRIVATE) }
@@ -48,6 +50,8 @@ class MainActivity : Activity() {
     private var moduleIndex = 0
     private var pageIndex = 0
     private var settingsOpen = false
+    private var loginOpen = false
+    private var loginAttempt = 0
     private val mint=Color.rgb(72,224,180)
     private val ink=Color.rgb(9,25,34)
 
@@ -60,6 +64,7 @@ class MainActivity : Activity() {
         createUi()
         scanner.qrSizeMeters=preferences.getFloat("qrSize",0.1f)
         if (preferences.getString("api","").isNullOrBlank()) scanner.post { settings() }
+        else scanner.post { promptLogin() }
     }
     private fun createUi() {
         val root=FrameLayout(this).apply { setBackgroundColor(ink) }
@@ -81,8 +86,11 @@ class MainActivity : Activity() {
         val header=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(12),dp(20),dp(14)); background=background(0xE6091922.toInt(),0f) }
         val heading=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         heading.addView(label("HOSPITAL AR",21,mint,true),LinearLayout.LayoutParams(0,-2,1f))
+        sessionButton=button("Ingresar") { if(login.profile==null) promptLogin() else closeSession() }
+        heading.addView(sessionButton)
         heading.addView(button("Ajustes") { settings() })
         header.addView(heading)
+        account=label("",13,Color.WHITE,true); header.addView(account)
         status=label("Iniciando cámara…",13,Color.WHITE)
         header.addView(status)
         overlay.addView(header)
@@ -113,6 +121,7 @@ class MainActivity : Activity() {
         bottom.addView(historyFiles)
         overlay.addView(bottom)
         setContentView(root)
+        showSession()
         clear()
     }
     private fun load(qr: String) {
@@ -125,7 +134,7 @@ class MainActivity : Activity() {
         if (base.isBlank()) { message.text="Configurá la URL de la API en Ajustes."; return }
         login.token { token,error ->
             if (id != requestId || isDestroyed) return@token
-            if (error != null) { message.text=error; return@token }
+            if (error != null) { patientTitle.text="Sesión requerida"; message.text=error; showSession(); promptLogin(); return@token }
             requests.execute {
                 try {
                     val result=HospitalApi(EndpointPolicy.validate(base,BuildConfig.DEBUG)).scan(qr,token)
@@ -145,16 +154,90 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         if (id != requestId || isDestroyed) return@runOnUiThread
                         patientTitle.text="No se pudo cargar la ficha"
-                        message.text=when(e) {
-                            is java.io.IOException -> "Sin conexión con la API. Revisá la URL, la red Wi-Fi y que el backend esté iniciado."
-                            is IllegalStateException, is IllegalArgumentException -> e.message ?: "Respuesta inválida."
-                            else -> "El servidor devolvió una respuesta inválida."
-                        }
+                        message.text=failureText(e)
                         refresh.isEnabled=true
+                        if(e is UnauthorizedException) { login.logout(); showSession(); promptLogin() }
                     }
                 }
             }
         }
+    }
+    private fun showSession() {
+        val user=login.profile
+        account.text=if(user==null) "Sin sesión iniciada" else "${user.name} · ${user.roleLabel}"
+        account.setTextColor(if(user==null) Color.LTGRAY else Color.WHITE)
+        sessionButton.text=if(user==null) "Ingresar" else "Salir"
+        historyFiles.text=if(user?.medical==false) "Notas de enfermería y archivos" else "Historia clínica y archivos"
+    }
+    private fun closeSession() {
+        loginAttempt++; login.logout(); showSession(); clear(); scanner.reset()
+        Toast.makeText(this,"Sesión cerrada",Toast.LENGTH_SHORT).show()
+    }
+    /** Confirma el perfil con el servidor antes de habilitar la sesión. */
+    private fun openSession(api: HospitalApi,token: String,local: LocalLogin?,attempt: Int) {
+        val user=api.me(token)
+        runOnUiThread {
+            if(isDestroyed || attempt!=loginAttempt) return@runOnUiThread
+            login.open(user,local); showSession()
+            val qr=currentQr
+            if(qr!=null) load(qr) else message.text="Sesión iniciada. Enfocá el QR de una cama."
+        }
+    }
+    private fun promptLogin() {
+        if(loginOpen || settingsOpen || isDestroyed || login.profile!=null) return
+        val base=preferences.getString("api","").orEmpty()
+        if(base.isBlank()) { settings(); return }
+        val issuer=preferences.getString("issuer","").orEmpty()
+        if(issuer.isNotBlank()) { startOidc(issuer,preferences.getString("client","hospital-ar-mobile").orEmpty()); return }
+        loginOpen=true
+        val attempt=++loginAttempt
+        val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(24),dp(8),dp(24),dp(8)) }
+        val username=EditText(this).apply {
+            hint="Usuario"; setSingleLine(true); setTextColor(Color.WHITE)
+            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val password=EditText(this).apply {
+            hint="Contraseña"; setSingleLine(true); setTextColor(Color.WHITE)
+            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val errorLabel=label("",13,Color.rgb(255,158,147))
+        body.addView(username); body.addView(password); body.addView(errorLabel)
+        val dialog=AlertDialog.Builder(this).setTitle("Iniciar sesión")
+            .setMessage("Ingresá con tu usuario de Médico o Enfermero.")
+            .setView(ScrollView(this).apply { addView(body) })
+            .setPositiveButton("Ingresar",null).setNegativeButton("Cancelar",null).create()
+        if(!BuildConfig.DEBUG) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.setOnDismissListener { loginOpen=false; if(login.profile==null && attempt==loginAttempt) loginAttempt++ }
+        dialog.setOnShowListener {
+            val submit=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            submit.setOnClickListener {
+                val user=username.text.toString().trim(); val secret=password.text.toString()
+                if(user.isBlank() || secret.isBlank()) { errorLabel.text="Ingresá usuario y contraseña."; return@setOnClickListener }
+                submit.isEnabled=false; errorLabel.text=""
+                requests.execute {
+                    try {
+                        val api=HospitalApi(EndpointPolicy.validate(base,BuildConfig.DEBUG))
+                        val session=api.login(user,secret)
+                        openSession(api,session.token,session,attempt)
+                        runOnUiThread { if(!isDestroyed && attempt==loginAttempt) dialog.dismiss() }
+                    } catch(e: Exception) {
+                        runOnUiThread { if(!isDestroyed && attempt==loginAttempt) {
+                            submit.isEnabled=true; password.text.clear(); errorLabel.text=failureText(e)
+                        } }
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+    private fun startOidc(issuer: String,client: String) {
+        loginAttempt++
+        login.login(issuer,client) { error -> runOnUiThread { if(!isDestroyed) message.text=error } }
+    }
+    private fun failureText(e: Exception)=when(e) {
+        is java.io.IOException -> "Sin conexión con la API. Revisá la URL, la red Wi-Fi y que el backend esté iniciado."
+        is IllegalStateException, is IllegalArgumentException -> e.message ?: "Respuesta inválida."
+        else -> "El servidor devolvió una respuesta inválida."
     }
     private fun updateCard() {
         val data=record
@@ -196,7 +279,7 @@ class MainActivity : Activity() {
         val id=data.patientId ?: return
         val base=EndpointPolicy.validate(preferences.getString("api","").orEmpty(),BuildConfig.DEBUG)
         recordDialog?.close()
-        recordDialog=PatientRecordDialog(this,HospitalApi(base),login::token).also { it.show(id,data.name) }
+        recordDialog=PatientRecordDialog(this,HospitalApi(base),login.profile?.medical==true,login::token).also { it.show(id,data.name) }
     }
     private fun settings() {
         if(settingsOpen || isDestroyed) return
@@ -216,10 +299,8 @@ class MainActivity : Activity() {
         body.addView(label("Usá el QR descargado del administrador. El tamaño físico debe coincidir con esta medida.",13,Color.LTGRAY))
         val issuer=input("Proveedor OIDC (opcional para backend local)",preferences.getString("issuer","").orEmpty(),"https://servidor/realms/hospital-ar")
         val client=input("Cliente OIDC",preferences.getString("client","hospital-ar-mobile").orEmpty(),"hospital-ar-mobile")
-        body.addView(label("El backend local funciona sin login. Para el backend protegido configurá OIDC e iniciá sesión. Los tokens se conservan sólo mientras la app está abierta.",13,Color.LTGRAY))
-        body.addView(button("Cerrar sesión") {
-            login.logout(); clear(); scanner.reset(); Toast.makeText(this,"Sesión cerrada",Toast.LENGTH_SHORT).show()
-        })
+        body.addView(label("Sin proveedor OIDC se ingresa con usuario y contraseña del backend local. Usalo sólo en la red privada de la demostración. La sesión se conserva mientras la app está abierta.",13,Color.LTGRAY))
+        body.addView(button("Cerrar sesión") { closeSession() })
         val errorLabel=label("",13,Color.rgb(255,158,147)); body.addView(errorLabel)
         fun save():Boolean = try {
             val normalized=EndpointPolicy.validate(api.text.toString(),BuildConfig.DEBUG)
@@ -232,7 +313,7 @@ class MainActivity : Activity() {
                 client.text.toString().trim()!=preferences.getString("client","hospital-ar-mobile")
             preferences.edit().putString("api",normalized).putFloat("qrSize",meters)
                 .putString("issuer",oidc).putString("client",client.text.toString().trim()).apply()
-            if(changed) login.logout()
+            if(changed) { loginAttempt++; login.logout(); showSession() }
             scanner.qrSizeMeters=meters
             clear(); scanner.reset(); true
         } catch(e:Exception) { errorLabel.text=e.message; false }
@@ -242,14 +323,13 @@ class MainActivity : Activity() {
             .setNeutralButton("Iniciar sesión",null).create()
         dialog.setOnDismissListener { settingsOpen=false }
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { if(save()) dialog.dismiss() }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if(save()) { settingsOpen=false; dialog.dismiss(); promptLogin() }
+            }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 if(save()) {
-                    if(issuer.text.isBlank()) { errorLabel.text="Ingresá el proveedor OIDC para iniciar sesión."; return@setOnClickListener }
-                    dialog.dismiss()
-                    login.login(issuer.text.toString().trim(),client.text.toString().trim()) { error ->
-                        runOnUiThread { if(!isDestroyed) message.text=error }
-                    }
+                    login.logout(); showSession(); settingsOpen=false
+                    dialog.dismiss(); promptLogin()
                 }
             }
         }
@@ -295,7 +375,21 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
         if(requestCode==LoginSession.REQUEST) login.complete(data) { error ->
-            runOnUiThread { if(!isDestroyed) message.text=error ?: "Sesión iniciada. Enfocá el QR de una cama." }
+            runOnUiThread {
+                if(isDestroyed) return@runOnUiThread
+                if(error!=null) { message.text=error; return@runOnUiThread }
+                val attempt=loginAttempt
+                val base=preferences.getString("api","").orEmpty()
+                login.token { token,failure ->
+                    if(token==null) { message.text=failure ?: "No se pudo obtener la sesión."; return@token }
+                    requests.execute {
+                        try { openSession(HospitalApi(EndpointPolicy.validate(base,BuildConfig.DEBUG)),token,null,attempt) }
+                        catch(e: Exception) { runOnUiThread { if(!isDestroyed && attempt==loginAttempt) {
+                            login.logout(); showSession(); message.text=failureText(e)
+                        } } }
+                    }
+                }
+            }
         }
     }
     override fun onDestroy() {

@@ -3,13 +3,21 @@ package com.hospitalar.android.auth
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import com.hospitalar.android.data.LocalLogin
+import com.hospitalar.android.data.UserProfile
 import net.openid.appauth.*
+import java.time.Instant
 
 /** Tokens live only in memory; closing the process requires a new login. AppAuth handles PKCE and state. */
 class LoginSession(private val activity: Activity) {
     private val service = AuthorizationService(activity)
     private var state = AuthState()
     private var pending: AuthorizationRequest? = null
+    private var local: LocalLogin? = null
+    /** Se asigna recién cuando el servidor confirma un perfil habilitado para la app. */
+    var profile: UserProfile? = null
+        private set
+    fun open(user: UserProfile, login: LocalLogin? = null) { local = login; profile = user }
     fun login(issuer: String, client: String, onError: (String) -> Unit) {
         require(issuer.startsWith("https://")) { "El proveedor OIDC debe usar HTTPS." }
         AuthorizationServiceConfiguration.fetchFromIssuer(Uri.parse(issuer)) { config, error ->
@@ -36,12 +44,17 @@ class LoginSession(private val activity: Activity) {
         }
     }
     fun token(callback: (String?, String?) -> Unit) {
-        if (!state.isAuthorized) { callback(null, null); return }
+        local?.let {
+            if (it.expiresAt.isAfter(Instant.now())) callback(it.token, null)
+            else { logout(); callback(null, "La sesión venció. Volvé a iniciar sesión.") }
+            return
+        }
+        if (!state.isAuthorized) { callback(null, "Iniciá sesión para consultar las camas."); return }
         state.performActionWithFreshTokens(service) { token, _, exception ->
             callback(token, if (exception != null) "La sesión venció. Volvé a iniciar sesión." else null)
         }
     }
-    fun logout() { state = AuthState(); pending = null }
+    fun logout() { state = AuthState(); pending = null; local = null; profile = null }
     fun close() { service.dispose() }
     companion object { const val REQUEST = 71 }
 }

@@ -17,10 +17,11 @@ data class ClinicalRecord(
             if (patient == null) return ClinicalRecord(code, location, "Sin paciente asignado", "",
                 json.optString("scannedAt"), listOf(ClinicalModule("Estado de cama", json.optString("outcome"))))
             val vitals = patient.optJSONObject("vitalSigns") ?: JSONObject()
-            fun list(key: String): String {
-                val array = patient.optJSONArray(key) ?: return "Sin datos registrados."
-                return (0 until array.length()).map { array.optString(it) }.filter(String::isNotBlank)
-                    .joinToString("\n\n") { "• $it" }.ifBlank { "Sin datos registrados." }
+            // El servidor omite los módulos que el perfil no puede ver; una lista vacía sí se muestra.
+            fun list(title: String, key: String): ClinicalModule? {
+                val array = patient.optJSONArray(key) ?: return null
+                return ClinicalModule(title, (0 until array.length()).map { array.optString(it) }.filter(String::isNotBlank)
+                    .joinToString("\n\n") { "• $it" }.ifBlank { "Sin datos registrados." })
             }
             val vitalText = listOf("heartRate" to "Frecuencia cardíaca", "bloodPressure" to "Presión arterial",
                 "temperature" to "Temperatura", "oxygenSaturation" to "Saturación de oxígeno",
@@ -29,14 +30,14 @@ data class ClinicalRecord(
             }
             return ClinicalRecord(code, location, patient.optString("displayName"),
                 "${patient.optInt("age")} años · ${patient.optString("sex")}",
-                patient.optString("clinicalUpdatedAt"), listOf(
+                patient.optString("clinicalUpdatedAt"), listOfNotNull(
                     ClinicalModule("Resumen", patient.optString("admissionReason").ifBlank { "Sin registro." }),
                     ClinicalModule("Signos vitales", vitalText),
-                    ClinicalModule("Patologías", list("baseConditions")),
-                    ClinicalModule("Evolución diaria", list("dailyEvolution")),
-                    ClinicalModule("Tratamiento", list("currentTreatment")),
-                    ClinicalModule("Indicaciones", list("indications")),
-                    ClinicalModule("Estudios positivos", list("positiveStudies"))
+                    list("Patologías", "baseConditions"),
+                    list("Evolución diaria", "dailyEvolution"),
+                    list("Tratamiento", "currentTreatment"),
+                    list("Indicaciones", "indications"),
+                    list("Estudios positivos", "positiveStudies")
             ),patient.optString("patientId").takeIf { it.isNotBlank() && it!="null" })
         }
     }

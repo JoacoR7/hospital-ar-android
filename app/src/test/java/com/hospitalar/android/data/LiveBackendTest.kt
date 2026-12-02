@@ -14,21 +14,39 @@ class LiveBackendTest {
         val base=System.getenv("HOSPITAL_AR_TEST_API")
         assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
         val api=HospitalApi(base!!)
-        val patient=api.scan("hospitalar://bed/demo-bed-22",null)
+        val token=api.login("medico.rivas","MedicoDemo-2026!").token
+        val patient=api.scan("hospitalar://bed/demo-bed-22",token)
         assertNotNull(patient.patientId)
-        val history=api.history(patient.patientId!!,null)
+        val history=api.history(patient.patientId!!,token)
         assertEquals(patient.patientId,history.patientId)
         if(history.documents.isNotEmpty()) {
             val file=history.documents.first()
-            assertEquals(file.sizeBytes,api.document(history.patientId,file.id,null).size.toLong())
+            assertEquals(file.sizeBytes,api.document(history.patientId,file.id,token).size.toLong())
         }
-        assertTrue(String(api.historyPdf(history.patientId,null).take(5).toByteArray(),Charsets.US_ASCII).startsWith("%PDF-"))
+        assertTrue(String(api.historyPdf(history.patientId,token).take(5).toByteArray(),Charsets.US_ASCII).startsWith("%PDF-"))
+    }
+    @Test fun nurseGetsAFilteredRecordAndRootCannotEnter() {
+        val base=System.getenv("HOSPITAL_AR_TEST_API")
+        assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
+        val api=HospitalApi(base!!)
+        val token=api.login("enfermero.luna","EnfermeroDemo-2026!").token
+        assertEquals("Enfermero",api.me(token).roleLabel)
+        val patient=api.scan("hospitalar://bed/demo-bed-22",token)
+        assertEquals(6,patient.modules.size)
+        assertFalse(patient.modules.any { it.title=="Estudios positivos" })
+        val history=api.history(patient.patientId!!,token)
+        assertTrue(history.documents.all { it.category=="OTHER" })
+        assertThrows(IllegalStateException::class.java) { api.historyPdf(history.patientId,token) }
+        assertThrows(IllegalStateException::class.java) { api.login("root.demo","RootDemo-2026!") }
+        assertThrows(IllegalStateException::class.java) { api.login("medico.rivas","incorrecta") }
+        assertThrows(UnauthorizedException::class.java) { api.scan("hospitalar://bed/demo-bed-22",null) }
     }
     @Test fun decodesTheActualQrImageServedByTheBackend() {
         val base=System.getenv("HOSPITAL_AR_TEST_API")
         assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
+        val token=HospitalApi(base!!).login("medico.rivas","MedicoDemo-2026!").token
         fun connection(path: String)=(URI("$base$path").toURL().openConnection() as HttpURLConnection).apply {
-            connectTimeout=5000; readTimeout=5000
+            connectTimeout=5000; readTimeout=5000; setRequestProperty("Authorization","Bearer $token")
         }
         val beds=connection("/beds?size=100")
         val json=try { beds.inputStream.bufferedReader().use { JSONObject(it.readText()) } } finally { beds.disconnect() }
@@ -47,12 +65,14 @@ class LiveBackendTest {
     @Test fun resolvesSeededQrThroughActualBackend() {
         val base=System.getenv("HOSPITAL_AR_TEST_API")
         assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
-        val patient=HospitalApi(base!!).scan("hospitalar://bed/demo-bed-22",null)
+        val api=HospitalApi(base!!)
+        val token=api.login("medico.rivas","MedicoDemo-2026!").token
+        val patient=api.scan("hospitalar://bed/demo-bed-22",token)
         assertEquals("BED-22",patient.bed)
         assertTrue(patient.name.isNotBlank())
         assertEquals(7,patient.modules.size)
         val invalid=assertThrows(IllegalStateException::class.java) {
-            HospitalApi(base).scan("hospitalar://bed/this-qr-does-not-exist",null)
+            api.scan("hospitalar://bed/this-qr-does-not-exist",token)
         }
         assertEquals("QR inexistente o revocado.",invalid.message)
     }

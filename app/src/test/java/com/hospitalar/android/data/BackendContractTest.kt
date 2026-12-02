@@ -20,6 +20,21 @@ class BackendContractTest {
         assertTrue(data.modules[5].body.contains("Indicación del servidor"))
         assertTrue(data.modules[6].body.contains("Estudio del servidor"))
     }
+    @Test fun omitsOnlyTheModulesTheServerDoesNotSend() {
+        val data=ClinicalRecord.parse(JSONObject("""{
+          "bed":{"visibleCode":"BED-42"},"patient":{"displayName":"M. P.","age":41,"sex":"Femenino",
+          "baseConditions":["Alergia a la penicilina"],"dailyEvolution":[],"currentTreatment":["T"],"indications":["I"]}}"""))
+        assertEquals(listOf("Resumen","Signos vitales","Patologías","Evolución diaria","Tratamiento","Indicaciones"),data.modules.map { it.title })
+        assertTrue(data.modules[2].body.contains("Alergia a la penicilina"))
+        assertEquals("Sin datos registrados.",data.modules[3].body)
+    }
+    @Test fun onlyClinicalProfilesCanUseTheApp() {
+        fun profile(roles: String)=UserProfile.parse(JSONObject("""{"displayName":"Usuario","roles":$roles}"""))
+        assertTrue(profile("[\"MEDICO\"]").let { it.canUseApp && it.medical && it.roleLabel=="Médico" })
+        assertTrue(profile("[\"ENFERMERO\"]").let { it.canUseApp && !it.medical && it.roleLabel=="Enfermero" })
+        assertFalse(profile("[\"ROOT\"]").canUseApp)
+        assertFalse(profile("[]").canUseApp)
+    }
     @Test fun vacantBedDoesNotCreateAPatient() {
         val data=ClinicalRecord.parse(JSONObject("""{"outcome":"AVAILABLE","bed":{"visibleCode":"BED-5"},"patient":null}"""))
         assertEquals("Sin paciente asignado",data.name)
