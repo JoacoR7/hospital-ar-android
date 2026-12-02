@@ -11,15 +11,17 @@ El APK de desarrollo se genera en **`Builds/HospitalAR-Kotlin.apk`** al ejecutar
 3. Abrir **Hospital AR · Kotlin**, permitir la cámara y entrar en **Ajustes**.
 4. Configurar la URL completa de la API, por ejemplo `http://192.168.1.6:8080/api/v1`, reemplazando la IP por la de la PC. El teléfono y la PC deben poder comunicarse por la misma red; `localhost` en el teléfono apunta al propio teléfono. Con USB se puede usar `adb reverse tcp:8080 tcp:8080` y la URL `http://127.0.0.1:8080/api/v1`.
 5. Configurar el lado físico del QR **incluido todo su margen blanco**. El valor inicial es **10 cm**. Usar el PNG o SVG descargado del administrador, sin recortar el margen.
-6. Guardar y enfocar el QR completo con buena iluminación. La app envía `POST /api/v1/qr-scans` con `{"qrPublicId":"hospitalar://bed/…"}`. Los datos visibles provienen de esa respuesta.
+6. Guardar e ingresar con un usuario **Médico** o **Enfermero** (por ejemplo `medico.rivas` / `MedicoDemo-2026!` o `enfermero.luna` / `EnfermeroDemo-2026!`). El administrador no puede usar la app. El encabezado muestra el usuario y su perfil, y **Salir** cierra la sesión. Después enfocar el QR completo con buena iluminación. La app envía `POST /api/v1/qr-scans` con `{"qrPublicId":"hospitalar://bed/…"}`. Los datos visibles provienen de esa respuesta.
 7. Elegir un módulo en la barra inferior. **Anterior/Siguiente** recorre las páginas de la tarjeta 3D. **Ver ficha** abre todos los módulos en una vista nativa desplazable. **Actualizar** vuelve a consultar el servidor. **Nuevo QR** borra la selección actual.
 8. Pulsar **Historia clínica y archivos** para consultar las entradas y los adjuntos actuales del paciente en el servidor. **Historia en PDF** abre la exportación; cada archivo tiene su botón **Ver**. El visor interno muestra PDF página a página, imágenes JPG/PNG y texto UTF-8. Usar **+ / −** para ampliar imágenes o PDF y desplazarse para leer.
 
-El backend en perfil `local` ya permite consultas sin sesión. Esto no es un modo demo de la app: se consulta el servidor por HTTP y se muestra su información actual. No se genera una ficha si el servidor no responde o rechaza el QR.
+Sin proveedor OIDC configurado, la app pide usuario y contraseña del backend local (`POST /api/v1/auth/login`), pensado para la demo en una red privada. El token se guarda sólo en memoria; reiniciar el backend obliga a ingresar de nuevo. No se genera una ficha si el servidor no responde o rechaza el QR.
+
+Con el perfil Enfermero la tarjeta no muestra **Estudios positivos**, el servidor no envía las notas médicas ni los estudios adjuntos y no aparece **Historia en PDF**. La app es de consulta: los signos vitales y las notas de enfermería se cargan desde el panel web.
 
 ## Backend con autenticación
 
-En Ajustes, configurar el issuer HTTPS del proveedor OIDC y el cliente público **`hospital-ar-mobile`**. Pulsar **Iniciar sesión**. El flujo usa el navegador del sistema, Authorization Code + PKCE y AppAuth; no hay un formulario de contraseñas dentro de la app.
+En Ajustes, configurar el issuer HTTPS del proveedor OIDC y el cliente público **`hospital-ar-mobile`**. Pulsar **Iniciar sesión**. El flujo usa el navegador del sistema, Authorization Code + PKCE y AppAuth; con OIDC la app no pide contraseñas. Después del login la app consulta `/me` y sólo habilita la sesión para Médico o Enfermero.
 
 El redirect es **`hospitalar://oauth2redirect`**, ya declarado en `hospital-ar-infrastructure/keycloak/realm-hospital-ar.json`. Si Unity y esta app están instaladas y Android pregunta con qué aplicación abrir el retorno, elegir la app Kotlin.
 
