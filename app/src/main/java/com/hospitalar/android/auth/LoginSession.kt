@@ -9,7 +9,7 @@ import net.openid.appauth.*
 import java.time.Instant
 
 /** Tokens live only in memory; closing the process requires a new login. AppAuth handles PKCE and state. */
-class LoginSession(private val activity: Activity) {
+class LoginSession(activity: Activity, private val launch: (Intent) -> Unit) {
     private val service = AuthorizationService(activity)
     private var state = AuthState()
     private var pending: AuthorizationRequest? = null
@@ -25,7 +25,7 @@ class LoginSession(private val activity: Activity) {
             val request = AuthorizationRequest.Builder(config, client, ResponseTypeValues.CODE,
                 Uri.parse("hospitalar://oauth2redirect")).setScope("openid profile").build()
             pending = request
-            activity.startActivityForResult(service.getAuthorizationRequestIntent(request), REQUEST)
+            launch(service.getAuthorizationRequestIntent(request))
         }
     }
     fun complete(data: Intent?, done: (String?) -> Unit) {
@@ -56,5 +56,4 @@ class LoginSession(private val activity: Activity) {
     }
     fun logout() { state = AuthState(); pending = null; local = null; profile = null }
     fun close() { service.dispose() }
-    companion object { const val REQUEST = 71 }
 }

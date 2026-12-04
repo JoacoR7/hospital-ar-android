@@ -7,6 +7,7 @@ import android.opengl.Matrix
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
+import android.view.Surface
 import com.google.ar.core.*
 import com.hospitalar.android.BuildConfig
 import com.google.ar.core.exceptions.NotYetAvailableException
@@ -114,8 +115,7 @@ class ArScannerView(private val activity: Activity,
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         val current = session ?: return
         try {
-            @Suppress("DEPRECATION")
-            val rotation=activity.windowManager.defaultDisplay.rotation
+            val rotation=display?.rotation ?: Surface.ROTATION_0
             if(geometryDirty || configuredRotation!=rotation) {
                 current.setDisplayGeometry(rotation,widthPx,heightPx)
                 configuredRotation=rotation; geometryDirty=false

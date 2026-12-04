@@ -1,7 +1,6 @@
 package com.hospitalar.android
 
 import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,6 +13,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.ar.core.*
 import com.hospitalar.android.ar.ArScannerView
 import com.hospitalar.android.auth.LoginSession
@@ -22,7 +25,7 @@ import com.hospitalar.android.ui.CardPainter
 import com.hospitalar.android.ui.PatientRecordDialog
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private lateinit var scanner: ArScannerView
     private lateinit var login: LoginSession
     private lateinit var status: TextView
@@ -54,13 +57,18 @@ class MainActivity : Activity() {
     private var loginAttempt = 0
     private val mint=Color.rgb(72,224,180)
     private val ink=Color.rgb(9,25,34)
+    private val oidcResult=registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { onOidcResult(it.data) }
+    private val cameraPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if(granted) startAr()
+        else { status.text="Permiso de cámara requerido"; message.text="Habilitá Cámara en los ajustes de esta app y volvé a abrirla." }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (BuildConfig.DEBUG) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        login=LoginSession(this)
+        login=LoginSession(this) { oidcResult.launch(it) }
         createUi()
         scanner.qrSizeMeters=preferences.getFloat("qrSize",0.1f)
         if (preferences.getString("api","").isNullOrBlank()) scanner.post { settings() }
@@ -76,10 +84,9 @@ class MainActivity : Activity() {
         root.addView(scanner,FrameLayout.LayoutParams(-1,-1))
         val overlay=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         // Insets apply to the overlay, leaving the AR camera's projection at its actual surface dimensions.
-        overlay.setOnApplyWindowInsetsListener { view,insets ->
-            @Suppress("DEPRECATION")
-            view.setPadding(insets.systemWindowInsetLeft,insets.systemWindowInsetTop,
-                insets.systemWindowInsetRight,insets.systemWindowInsetBottom)
+        ViewCompat.setOnApplyWindowInsetsListener(overlay) { view,insets ->
+            val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left,bars.top,bars.right,bars.bottom)
             insets
         }
         root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
@@ -340,7 +347,7 @@ class MainActivity : Activity() {
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
             if(!cameraPermissionRequested) {
                 cameraPermissionRequested=true
-                requestPermissions(arrayOf(Manifest.permission.CAMERA),11)
+                cameraPermission.launch(Manifest.permission.CAMERA)
             }
             return
         }
@@ -366,15 +373,8 @@ class MainActivity : Activity() {
         if(running) { scanner.pauseSession(); running=false }
         super.onPause()
     }
-    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
-        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
-        if(requestCode==11 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) startAr()
-        else { status.text="Permiso de cámara requerido"; message.text="Habilitá Cámara en los ajustes de esta app y volvé a abrirla." }
-    }
-    @Deprecated("Activity result used by AppAuth")
-    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
-        super.onActivityResult(requestCode,resultCode,data)
-        if(requestCode==LoginSession.REQUEST) login.complete(data) { error ->
+    private fun onOidcResult(data:Intent?) {
+        login.complete(data) { error ->
             runOnUiThread {
                 if(isDestroyed) return@runOnUiThread
                 if(error!=null) { message.text=error; return@runOnUiThread }
