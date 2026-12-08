@@ -4,7 +4,7 @@ import android.graphics.*
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import com.hospitalar.android.data.ClinicalRecord
+import com.hospitalar.android.data.model.ClinicalRecord
 
 object CardPainter {
     private fun layout(text: String, size: Float, width: Int, color: Int = Color.WHITE): StaticLayout =

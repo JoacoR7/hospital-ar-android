@@ -4,6 +4,10 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.json.JSONObject
+import com.hospitalar.android.error.UnauthorizedException
+import com.hospitalar.android.service.AuthService
+import com.hospitalar.android.service.PatientRecordService
+import com.hospitalar.android.service.QrScanService
 import com.hospitalar.android.ar.QrDecoder
 import java.net.HttpURLConnection
 import java.net.URI
@@ -13,38 +17,38 @@ class LiveBackendTest {
     @Test fun opensHistoryAndReadsAnUploadedDocumentFromTheScannedPatient() {
         val base=System.getenv("HOSPITAL_AR_TEST_API")
         assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
-        val api=HospitalApi(base!!)
-        val token=api.login("medico.rivas","MedicoDemo-2026!").token
-        val patient=api.scan("hospitalar://bed/demo-bed-22",token)
+        val auth=AuthService(base!!); val qr=QrScanService(base); val records=PatientRecordService(base)
+        val token=auth.iniciarSesion("medico.rivas","MedicoDemo-2026!").token
+        val patient=qr.escanear("hospitalar://bed/demo-bed-22",token)
         assertNotNull(patient.patientId)
-        val history=api.history(patient.patientId!!,token)
+        val history=records.historia(patient.patientId!!,token)
         assertEquals(patient.patientId,history.patientId)
         if(history.documents.isNotEmpty()) {
             val file=history.documents.first()
-            assertEquals(file.sizeBytes,api.document(history.patientId,file.id,token).size.toLong())
+            assertEquals(file.sizeBytes,records.documento(history.patientId,file.id,token).size.toLong())
         }
-        assertTrue(String(api.historyPdf(history.patientId,token).take(5).toByteArray(),Charsets.US_ASCII).startsWith("%PDF-"))
+        assertTrue(String(records.historiaPdf(history.patientId,token).take(5).toByteArray(),Charsets.US_ASCII).startsWith("%PDF-"))
     }
     @Test fun nurseGetsAFilteredRecordAndRootCannotEnter() {
         val base=System.getenv("HOSPITAL_AR_TEST_API")
         assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
-        val api=HospitalApi(base!!)
-        val token=api.login("enfermero.luna","EnfermeroDemo-2026!").token
-        assertEquals("Enfermero",api.me(token).roleLabel)
-        val patient=api.scan("hospitalar://bed/demo-bed-22",token)
+        val auth=AuthService(base!!); val qr=QrScanService(base); val records=PatientRecordService(base)
+        val token=auth.iniciarSesion("enfermero.luna","EnfermeroDemo-2026!").token
+        assertEquals("Enfermero",auth.perfilActual(token).roleLabel)
+        val patient=qr.escanear("hospitalar://bed/demo-bed-22",token)
         assertEquals(6,patient.modules.size)
         assertFalse(patient.modules.any { it.title=="Estudios positivos" })
-        val history=api.history(patient.patientId!!,token)
+        val history=records.historia(patient.patientId!!,token)
         assertTrue(history.documents.all { it.category=="OTHER" })
-        assertThrows(IllegalStateException::class.java) { api.historyPdf(history.patientId,token) }
-        assertThrows(IllegalStateException::class.java) { api.login("root.demo","RootDemo-2026!") }
-        assertThrows(IllegalStateException::class.java) { api.login("medico.rivas","incorrecta") }
-        assertThrows(UnauthorizedException::class.java) { api.scan("hospitalar://bed/demo-bed-22",null) }
+        assertThrows(IllegalStateException::class.java) { records.historiaPdf(history.patientId,token) }
+        assertThrows(IllegalStateException::class.java) { auth.iniciarSesion("root.demo","RootDemo-2026!") }
+        assertThrows(IllegalStateException::class.java) { auth.iniciarSesion("medico.rivas","incorrecta") }
+        assertThrows(UnauthorizedException::class.java) { qr.escanear("hospitalar://bed/demo-bed-22",null) }
     }
     @Test fun decodesTheActualQrImageServedByTheBackend() {
         val base=System.getenv("HOSPITAL_AR_TEST_API")
         assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
-        val token=HospitalApi(base!!).login("medico.rivas","MedicoDemo-2026!").token
+        val token=AuthService(base!!).iniciarSesion("medico.rivas","MedicoDemo-2026!").token
         fun connection(path: String)=(URI("$base$path").toURL().openConnection() as HttpURLConnection).apply {
             connectTimeout=5000; readTimeout=5000; setRequestProperty("Authorization","Bearer $token")
         }
@@ -65,14 +69,14 @@ class LiveBackendTest {
     @Test fun resolvesSeededQrThroughActualBackend() {
         val base=System.getenv("HOSPITAL_AR_TEST_API")
         assumeTrue("Set HOSPITAL_AR_TEST_API to run the backend integration check",!base.isNullOrBlank())
-        val api=HospitalApi(base!!)
-        val token=api.login("medico.rivas","MedicoDemo-2026!").token
-        val patient=api.scan("hospitalar://bed/demo-bed-22",token)
+        val auth=AuthService(base!!); val qr=QrScanService(base); val records=PatientRecordService(base)
+        val token=auth.iniciarSesion("medico.rivas","MedicoDemo-2026!").token
+        val patient=qr.escanear("hospitalar://bed/demo-bed-22",token)
         assertEquals("BED-22",patient.bed)
         assertTrue(patient.name.isNotBlank())
         assertEquals(7,patient.modules.size)
         val invalid=assertThrows(IllegalStateException::class.java) {
-            api.scan("hospitalar://bed/this-qr-does-not-exist",token)
+            qr.escanear("hospitalar://bed/this-qr-does-not-exist",token)
         }
         assertEquals("QR inexistente o revocado.",invalid.message)
     }

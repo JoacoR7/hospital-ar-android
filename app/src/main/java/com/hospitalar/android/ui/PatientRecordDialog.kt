@@ -6,13 +6,13 @@ import android.graphics.Color
 import android.view.WindowManager
 import android.widget.*
 import com.hospitalar.android.BuildConfig
-import com.hospitalar.android.data.*
+import com.hospitalar.android.service.PatientRecordService
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
 
-class PatientRecordDialog(private val activity: Activity,private val api: HospitalApi,private val medical: Boolean,
+class PatientRecordDialog(private val activity: Activity,private val service: PatientRecordService,private val medical: Boolean,
     private val token: ((String?,String?)->Unit)->Unit) {
     private val worker=Executors.newSingleThreadExecutor()
     private val dialog=Dialog(activity)
@@ -28,7 +28,7 @@ class PatientRecordDialog(private val activity: Activity,private val api: Hospit
         root.addView(text(if(medical) "Historia clínica y archivos" else "Notas de enfermería y archivos",21,true)); root.addView(text(name,17))
         val actions=LinearLayout(activity)
         actions.addView(button("Actualizar") { load() })
-        if(medical) actions.addView(button("Historia en PDF") { open("Historia clínica.pdf","application/pdf") { api.historyPdf(patientId,it) } })
+        if(medical) actions.addView(button("Historia en PDF") { open("Historia clínica.pdf","application/pdf") { service.historiaPdf(patientId,it) } })
         actions.addView(button("Cerrar") { close() })
         root.addView(actions)
         message=text("",14); root.addView(message)
@@ -45,7 +45,7 @@ class PatientRecordDialog(private val activity: Activity,private val api: Hospit
             if(error!=null) { message.text=error; return@token }
             worker.execute {
                 try {
-                    val data=api.history(patientId,access)
+                    val data=service.historia(patientId,access)
                     activity.runOnUiThread { if(!closed && current==request) {
                         body.removeAllViews(); message.text="Información actual del servidor"
                         body.addView(text("Motivo de internación",18,true)); body.addView(text(data.reason,16))
@@ -61,7 +61,7 @@ class PatientRecordDialog(private val activity: Activity,private val api: Hospit
                             val category=when(file.category) { "CLINICAL_HISTORY" -> "Historia clínica"; "STUDY" -> "Estudio"; else -> "Archivo" }
                             body.addView(text("$category · ${date(file.createdAt)}",13))
                             if(file.description.isNotBlank()) body.addView(text(file.description,15))
-                            body.addView(button("Ver ${file.name}") { open(file.name,file.mediaType) { api.document(patientId,file.id,it) } })
+                            body.addView(button("Ver ${file.name}") { open(file.name,file.mediaType) { service.documento(patientId,file.id,it) } })
                         }
                     } }
                 } catch(e: Exception) { failure(e) }
