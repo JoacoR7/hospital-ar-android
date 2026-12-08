@@ -1,14 +1,14 @@
-package com.hospitalar.android.auth
+package com.hospitalar.android.security
 
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import com.hospitalar.android.data.LocalLogin
-import com.hospitalar.android.data.UserProfile
+import com.hospitalar.android.data.model.LocalLogin
+import com.hospitalar.android.data.model.UserProfile
 import net.openid.appauth.*
 import java.time.Instant
 
-/** Tokens live only in memory; closing the process requires a new login. AppAuth handles PKCE and state. */
+/** Los tokens viven sólo en memoria: al cerrar el proceso hay que volver a ingresar. AppAuth maneja PKCE y state. */
 class LoginSession(private val activity: Activity) {
     private val service = AuthorizationService(activity)
     private var state = AuthState()
@@ -17,8 +17,8 @@ class LoginSession(private val activity: Activity) {
     /** Se asigna recién cuando el servidor confirma un perfil habilitado para la app. */
     var profile: UserProfile? = null
         private set
-    fun open(user: UserProfile, login: LocalLogin? = null) { local = login; profile = user }
-    fun login(issuer: String, client: String, onError: (String) -> Unit) {
+    fun abrir(user: UserProfile, login: LocalLogin? = null) { local = login; profile = user }
+    fun iniciarOidc(issuer: String, client: String, onError: (String) -> Unit) {
         require(issuer.startsWith("https://")) { "El proveedor OIDC debe usar HTTPS." }
         AuthorizationServiceConfiguration.fetchFromIssuer(Uri.parse(issuer)) { config, error ->
             if (config == null) { onError(error?.errorDescription ?: "No se pudo contactar al proveedor OIDC."); return@fetchFromIssuer }
@@ -28,7 +28,7 @@ class LoginSession(private val activity: Activity) {
             activity.startActivityForResult(service.getAuthorizationRequestIntent(request), REQUEST)
         }
     }
-    fun complete(data: Intent?, done: (String?) -> Unit) {
+    fun completarOidc(data: Intent?, done: (String?) -> Unit) {
         if (data == null) { done("Inicio de sesión cancelado."); return }
         val response = AuthorizationResponse.fromIntent(data)
         val error = AuthorizationException.fromIntent(data)
@@ -43,10 +43,10 @@ class LoginSession(private val activity: Activity) {
             done(if (token != null) null else "No se pudo obtener la sesión.")
         }
     }
-    fun token(callback: (String?, String?) -> Unit) {
+    fun obtenerToken(callback: (String?, String?) -> Unit) {
         local?.let {
             if (it.expiresAt.isAfter(Instant.now())) callback(it.token, null)
-            else { logout(); callback(null, "La sesión venció. Volvé a iniciar sesión.") }
+            else { cerrar(); callback(null, "La sesión venció. Volvé a iniciar sesión.") }
             return
         }
         if (!state.isAuthorized) { callback(null, "Iniciá sesión para consultar las camas."); return }
@@ -54,7 +54,7 @@ class LoginSession(private val activity: Activity) {
             callback(token, if (exception != null) "La sesión venció. Volvé a iniciar sesión." else null)
         }
     }
-    fun logout() { state = AuthState(); pending = null; local = null; profile = null }
-    fun close() { service.dispose() }
+    fun cerrar() { state = AuthState(); pending = null; local = null; profile = null }
+    fun liberar() { service.dispose() }
     companion object { const val REQUEST = 71 }
 }
