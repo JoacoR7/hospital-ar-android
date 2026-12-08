@@ -62,6 +62,19 @@ O ejecutar directamente:
 
 El APK original se genera en `app/build/outputs/apk/debug/app-debug.apk`. `build.ps1` también lo copia a `Builds/HospitalAR-Kotlin.apk`. Para generar la variante HTTPS: `gradlew.bat :app:assembleRelease`; su APK se genera sin firmar y requiere una clave propia para distribuirlo.
 
+## Arquitectura
+
+El código sigue las mismas capas que el backend:
+
+- `data/dto`: una clase por respuesta o pedido del servidor, con sufijo `DTO` y los mismos nombres de campo que el JSON (`desdeJson` / `aJson`).
+- `data/dto/adapter`: convierten un DTO en el modelo que usa la pantalla (`BaseAdapter.aModelo`).
+- `data/model`: modelos de pantalla (`ClinicalRecord`, `PatientHistory`, `UserProfile`…).
+- `service`: un servicio por recurso (`QrScanService`, `AuthService`, `PatientRecordService`) sobre un `HttpClient` común que traduce los errores HTTP a `ErrorServiceException`.
+- `error`, `util`, `security`: errores, validación de la URL de la API y sesión (local u OIDC).
+- `ui` y `ar`: pantallas y realidad aumentada; no arman pedidos HTTP ni leen JSON.
+
+Los métodos nuevos llevan nombres en español; los nombres de campos siguen el contrato del backend.
+
 ## Verificación
 
 Las pruebas cubren la recuperación de escala/pose con puntos calibrados, la detección de geometría degenerada, las referencias de los QR del servidor, los siete módulos del DTO, camas sin paciente y la política de URLs. `LiveBackendTest` consulta por HTTP una instancia real de Spring Boot cuando se configura `HOSPITAL_AR_TEST_API`; usa el QR de la cama inicial del perfil local y comprueba también un QR inexistente.
