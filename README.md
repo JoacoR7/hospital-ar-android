@@ -1,89 +1,124 @@
-# Hospital AR para Android — Kotlin + ARCore
+# Hospital AR — App móvil de realidad aumentada
 
-Aplicación Android nativa independiente de `hospital-ar-unity`. Usa la cámara de ARCore para leer los QR generados por el administrador, consulta el backend Spring Boot y muestra la ficha clínica en un plano 3D sobre el código. No incluye pacientes precargados, repositorio demo ni controles de simulación.
+App móvil del sistema Hospital AR. La descripción general del sistema, sus componentes y los perfiles de usuario está en el README de [`hospital-ar-backend`](https://github.com/JoacoR7/hospital-ar-backend).
 
-## Instalar y usar
+## ¿Qué hace la app?
 
-El APK de desarrollo se genera en **`Builds/HospitalAR-Kotlin.apk`** al ejecutar `build.ps1`. Los APK no se guardan en Git. Puede coexistir con la app Unity: su identificador es `com.hospitalar.android.debug`.
+La app reconoce el código QR de una cama y muestra sobre él una tarjeta 3D con la ficha del paciente. La tarjeta no es un dibujo fijo sobre la pantalla: queda **anclada al papel**. Si el usuario se mueve alrededor de la cama, se acerca o se aleja, la tarjeta se ve en perspectiva y conserva su tamaño real, como si fuera un cartel físico apoyado sobre el código.
 
-1. Instalar el APK en un teléfono compatible con ARCore, con Android 8 o posterior y Google Play Services para RA actualizado. Se puede copiar al celular o ejecutar `adb install -r Builds/HospitalAR-Kotlin.apk` con la depuración USB autorizada.
-2. Iniciar el backend existente con su configuración habitual. El backend debe escuchar en una interfaz accesible desde el teléfono. Para el backend local del repositorio, iniciar `hospital-ar-backend` según su README.
-3. Abrir **Hospital AR · Kotlin**, permitir la cámara y entrar en **Ajustes**.
-4. Configurar la URL completa de la API, por ejemplo `http://192.168.1.6:8080/api/v1`, reemplazando la IP por la de la PC. El teléfono y la PC deben poder comunicarse por la misma red; `localhost` en el teléfono apunta al propio teléfono. Con USB se puede usar `adb reverse tcp:8080 tcp:8080` y la URL `http://127.0.0.1:8080/api/v1`.
-5. Configurar el lado físico del QR **incluido todo su margen blanco**. El valor inicial es **10 cm**. Usar el PNG o SVG descargado del administrador, sin recortar el margen.
-6. Guardar e ingresar con un usuario **Médico** o **Enfermero** (por ejemplo `medico.rivas` / `MedicoDemo-2026!` o `enfermero.luna` / `EnfermeroDemo-2026!`). El administrador no puede usar la app. El encabezado muestra el usuario y su perfil, y **Salir** cierra la sesión. Después enfocar el QR completo con buena iluminación. La app envía `POST /api/v1/qr-scans` con `{"qrPublicId":"hospitalar://bed/…"}`. Los datos visibles provienen de esa respuesta.
-7. Elegir un módulo en la barra inferior. **Anterior/Siguiente** recorre las páginas de la tarjeta 3D. **Ver ficha** abre todos los módulos en una vista nativa desplazable. **Actualizar** vuelve a consultar el servidor. **Nuevo QR** borra la selección actual.
-8. Pulsar **Historia clínica y archivos** para consultar las entradas y los adjuntos actuales del paciente en el servidor. **Historia en PDF** abre la exportación; cada archivo tiene su botón **Ver**. El visor interno muestra PDF página a página, imágenes JPG/PNG y texto UTF-8. Usar **+ / −** para ampliar imágenes o PDF y desplazarse para leer.
+## Cómo funciona la realidad aumentada
 
-Sin proveedor OIDC configurado, la app pide usuario y contraseña del backend local (`POST /api/v1/auth/login`), pensado para la demo en una red privada. El token se guarda sólo en memoria; reiniciar el backend obliga a ingresar de nuevo. No se genera una ficha si el servidor no responde o rechaza el QR.
+El problema central es **ubicar un objeto virtual en el mundo real** y mantenerlo ahí mientras la cámara se mueve. La app lo resuelve combinando cuatro técnicas.
 
-Con el perfil Enfermero la tarjeta no muestra **Estudios positivos**, el servidor no envía las notas médicas ni los estudios adjuntos y no aparece **Historia en PDF**. La app es de consulta: los signos vitales y las notas de enfermería se cargan desde el panel web.
+### 1. Seguimiento del mundo con ARCore
 
-## Backend con autenticación
+**ARCore** es la plataforma de realidad aumentada de Google. Analiza la imagen de la cámara junto con los sensores de movimiento del teléfono (acelerómetro y giroscopio) para saber en todo momento **dónde está el celular y hacia dónde apunta**. A esto se lo llama *seguimiento de 6 grados de libertad*: tres de posición y tres de rotación.
 
-En Ajustes, configurar el issuer HTTPS del proveedor OIDC y el cliente público **`hospital-ar-mobile`**. Pulsar **Iniciar sesión**. El flujo usa el navegador del sistema, Authorization Code + PKCE y AppAuth; con OIDC la app no pide contraseñas. Después del login la app consulta `/me` y sólo habilita la sesión para Médico o Enfermero.
+Gracias a esto, la app puede dejar un **ancla** (`Anchor`) en un punto del espacio. ARCore se encarga de que ese punto quede fijo en el mundo aunque el teléfono se mueva.
 
-El redirect es **`hospitalar://oauth2redirect`**, ya declarado en `hospital-ar-infrastructure/keycloak/realm-hospital-ar.json`. Si Unity y esta app están instaladas y Android pregunta con qué aplicación abrir el retorno, elegir la app Kotlin.
+### 2. Lectura del QR
 
-Los tokens se mantienen sólo en memoria y se renuevan antes de consultar la API. Al finalizar el proceso hay que iniciar sesión otra vez. **Cerrar sesión** elimina el estado de autenticación de esta app; no cierra la sesión del navegador en el proveedor. Cambiar de API, issuer o cliente elimina la sesión anterior.
+Sobre cada imagen de la cámara se busca un código QR con **ZXing**, una biblioteca de lectura de códigos. Si no lo encuentra en una imagen difícil (poca luz, ángulo pronunciado), prueba con el lector de **Google ML Kit**. El texto leído se envía al servidor para obtener la ficha del paciente.
 
-El APK de desarrollo acepta HTTP sólo para loopback y direcciones IPv4 privadas, mediante una validación adicional del cliente. La variante `release` exige HTTPS. Las fichas y tokens no se guardan en disco ni se escriben en logs. Los PDF se abren usando un archivo temporal en la caché privada de la app, eliminado al cerrar el visor; los originales permanecen en la base del servidor. El APK de desarrollo permite capturas y grabaciones de pantalla para presentar el trabajo; la variante `release` las bloquea mediante `FLAG_SECURE`, también en los visores de archivos.
+### 3. Estimación de la pose del QR
 
-## Qué implementa la realidad aumentada
+Saber que hay un QR en la imagen no alcanza: hay que saber **dónde está en 3D y cómo está inclinado**. Para eso la app usa:
 
-- ARCore administra la cámara y el seguimiento espacial. La imagen se muestra mediante OpenGL ES.
-- ZXing decodifica el QR sobre la imagen CPU de ARCore, con el lector de Google ML Kit incluido en el APK como alternativa para las capturas difíciles. No se necesita descargar un modelo después de instalar. La lectura y la consulta del QR funcionan aunque ARCore aún no haya establecido el seguimiento espacial; la app avisa con un mensaje al reconocerlo.
-- Cada observación usada para colocar la tarjeta conserva la calibración y la pose física de la cámara de **ese mismo fotograma**. Los fallos de imagen y procesamiento se muestran en pantalla.
-- La posición del QR se estima con sus tres patrones de búsqueda y su patrón de alineación. La geometría de referencia se reconstruye con el mismo escritor y dimensiones que usa `QrImageService` en el backend, para contemplar las distintas versiones de QR y sus márgenes.
-- El plano de la tarjeta conserva un único `Anchor` de ARCore por cama. Las observaciones actualizan suavemente su posición relativa, incluso al mover el papel, sin destruir y recrear el ancla en cada captura. La tarjeta tiene escala física y perspectiva; no sigue a la pantalla ni cambia de tamaño para entrar en ella.
-- El seguimiento prefiere las cuatro esquinas de un mismo detector y estabiliza las poses con una mediana temporal, rechazo de saltos aislados y un margen de quietud para posición e inclinación. Las variaciones pequeñas no desplazan la tarjeta; los movimientos persistentes sí se siguen. El filtro se reinicia al cambiar de cama o recuperar el QR después de una pérdida prolongada.
-- Las pérdidas de lectura de hasta 1,8 segundos no ocultan la tarjeta. Una lectura válida renueva ese margen aunque la estimación geométrica puntual sea ruidosa. Si ARCore pierde el seguimiento mundial pero el QR sigue visible, el plano se representa directamente con la posición óptica del marcador y la calibración de la imagen CPU. Esto evita ocultarlo ante pérdidas cortas de ARCore, por ejemplo al enfocar un monitor. El retorno al ancla espera 1,5 segundos de seguimiento estable para evitar alternar continuamente entre ambos métodos. La ficha se conserva para recuperar el mismo módulo al reenfocar.
-- Los QR de otra cama descartan la tarjeta anterior y las respuestas HTTP pendientes. Los errores 401, 403, 404 y 429 se muestran sin reemplazarlos por datos ficticios.
+- **Las esquinas del QR en la imagen.** Los tres cuadrados grandes de las esquinas (patrones de búsqueda) y el patrón de alineación dan puntos de referencia fáciles de ubicar.
+- **El tamaño real del código impreso.** Se configura en la app (10 cm por defecto). El servidor genera todos los QR con las mismas proporciones y márgenes, así que la app sabe exactamente dónde debería estar cada punto en un papel de ese tamaño.
+- **La calibración de la cámara.** ARCore informa la distancia focal y el centro óptico de la cámara para cada imagen.
 
-La estimación utiliza los patrones de búsqueda/alineación de ZXing o las cuatro esquinas detectadas por ML Kit, teniendo en cuenta el margen blanco de la imagen generada por el backend. No utiliza raycasts sobre superficies arbitrarias para colocar una ficha cuando no se puede determinar el plano del QR.
+Con esos tres datos se resuelve un problema geométrico clásico de visión por computadora: a partir de cómo se ve un objeto de tamaño conocido, calcular su **posición y orientación** respecto de la cámara. El resultado indica dónde colocar la tarjeta y con qué inclinación.
 
-## Abrir y compilar
+### 4. Estabilización
 
-Abrir esta carpeta con Android Studio. Herramientas usadas: JDK 21 (también admite JDK 17), Gradle 8.14.3, Android Gradle Plugin 8.10.1, Kotlin 2.1.20 y Android SDK 36. Se incluyen los wrappers para Windows y Unix. Android Studio puede configurar la ruta del SDK en `local.properties`.
+Las mediciones de una sola imagen tienen ruido y, sin tratamiento, la tarjeta "temblaría". Para evitarlo:
 
-En PowerShell, con `JAVA_HOME` y el SDK disponibles:
+- Se combina la información de varias imágenes seguidas (mediana temporal) y se descartan los saltos aislados.
+- Los movimientos muy pequeños se ignoran; los movimientos sostenidos, como mover el papel, sí se siguen.
+- Se mantiene **una sola ancla por cama**, que se ajusta suavemente en lugar de recrearse en cada imagen.
+- Si el QR deja de verse por un instante (hasta 1,8 segundos), la tarjeta no desaparece.
+- Si ARCore pierde el seguimiento del mundo pero el QR sigue visible, la tarjeta se ubica directamente con la posición del código en la imagen. Cuando ARCore se recupera, vuelve a usar el ancla.
+
+### Dibujo de la escena
+
+La imagen de la cámara y la tarjeta 3D se dibujan con **OpenGL ES**. La tarjeta es un plano con escala física, renderizado con la misma perspectiva que la cámara real, para que quede integrado con lo que el usuario ve.
+
+## Perfiles
+
+Pueden usarla médicos y enfermeros; el administrador trabaja sólo desde el panel web. Al iniciar sesión, la app muestra el usuario y su perfil, y oculta lo que ese perfil no puede ver (por ejemplo, enfermería no tiene **Estudios positivos** ni **Historia en PDF**). La app es de consulta: la carga de datos se hace desde el panel web.
+
+## Uso
+
+1. Escanear el QR completo, con buena iluminación.
+2. Elegir un módulo en la barra inferior (resumen, signos vitales, tratamiento, etc.). **Anterior/Siguiente** recorre las páginas de la tarjeta 3D.
+3. **Ver ficha** abre todos los módulos en una vista desplazable. **Actualizar** vuelve a consultar el servidor. **Nuevo QR** limpia la selección.
+4. **Historia clínica y archivos** muestra las entradas de la historia y los archivos adjuntos (PDF, imágenes y texto), con zoom. **Historia en PDF** abre la exportación completa.
+
+Si se enfoca el QR de otra cama, la tarjeta anterior se descarta y se carga la nueva. Si el servidor rechaza el código o no responde, la app muestra el error y no genera ninguna ficha.
+
+## Seguridad y privacidad
+
+- Las fichas y las credenciales se mantienen **sólo en memoria**. No se guardan en el teléfono ni se escriben en los registros del sistema.
+- Los PDF se abren desde un archivo temporal privado que se elimina al cerrar el visor.
+- La versión de distribución (`release`) exige conexión HTTPS y bloquea las capturas de pantalla. La versión de desarrollo las permite y acepta HTTP sólo dentro de la red local.
+- En el modo de producción, el inicio de sesión se hace con el navegador del sistema contra un proveedor de identidad (OpenID Connect con PKCE), de modo que la app nunca ve la contraseña.
+
+## Cómo está organizado el código
+
+El código sigue las mismas capas que el backend, de modo que cada parte tiene una sola responsabilidad:
+
+| Paquete | Responsabilidad |
+|---|---|
+| `ar` | La realidad aumentada: lectura del QR, cálculo de la pose, estabilización y dibujo de la escena. |
+| `ui` | Las pantallas y la tarjeta 3D. Ni `ui` ni `ar` arman pedidos al servidor ni leen JSON. |
+| `service` | Un servicio por recurso del servidor (`QrScanService`, `AuthService`, `PatientRecordService`), todos sobre un `HttpClient` común que traduce los errores HTTP a `ErrorServiceException`. |
+| `data/dto` | Una clase por pedido o respuesta del servidor, con sufijo `DTO` y los mismos campos que el JSON. |
+| `data/dto/adapter` | Convierten cada DTO en el modelo que usa la pantalla. |
+| `data/model` | Los modelos de pantalla: `ClinicalRecord`, `PatientHistory`, `UserProfile`, etc. |
+| `security`, `error`, `util` | La sesión (local u OIDC), los errores y la validación de la dirección del servidor. |
+
+Los métodos nuevos llevan nombres en español; los nombres de los campos siguen el contrato del backend.
+
+## Instalación
+
+Requisitos: un teléfono compatible con ARCore, con Android 8 o posterior y Google Play Services para RA actualizado.
+
+1. Generar el APK (ver [Compilación](#compilación)) e instalarlo copiándolo al teléfono o con `adb install -r Builds/HospitalAR-Kotlin.apk`.
+2. Iniciar el backend según su README. El teléfono y la PC deben estar en la misma red.
+3. Abrir **Hospital AR · Kotlin**, permitir el uso de la cámara y entrar en **Ajustes**.
+4. Cargar la dirección del servidor, por ejemplo `http://192.168.1.6:8080/api/v1`, reemplazando la IP por la de la PC. Con el teléfono conectado por USB también se puede usar `adb reverse tcp:8080 tcp:8080` y la dirección `http://127.0.0.1:8080/api/v1`.
+5. Cargar el **tamaño del lado del QR impreso, incluido su margen blanco** (10 cm por defecto). Usar el PNG o SVG descargado del panel web sin recortar el margen: de esta medida depende que la tarjeta tenga la escala correcta.
+6. Guardar e ingresar con un usuario médico o enfermero (los usuarios de prueba están en el README del backend).
+
+En el modo de producción, en lugar de usuario y contraseña se configura el proveedor de identidad (dirección HTTPS y el cliente `hospital-ar-mobile`) y se pulsa **Iniciar sesión**.
+
+## Compilación
+
+Se abre con Android Studio. Tecnologías: Kotlin 2.1, JDK 21 (también admite JDK 17), Gradle 8.14, Android SDK 36, ARCore, ZXing, ML Kit y OpenGL ES.
+
+En PowerShell, con `JAVA_HOME` y el SDK de Android disponibles:
 
 ```powershell
-.\build.ps1
-# Para compilar, comprobar e instalar en un único celular conectado:
-.\build.ps1 -Install
+.\build.ps1           # compila, prueba y copia el APK a Builds/HospitalAR-Kotlin.apk
+.\build.ps1 -Install  # además lo instala en el celular conectado
 ```
 
-O ejecutar directamente:
+Para generar la versión de distribución: `gradlew.bat :app:assembleRelease`. El APK resultante no está firmado; requiere una clave propia para distribuirlo.
+
+## Pruebas
+
+Las pruebas automáticas verifican el cálculo de la pose a partir de puntos conocidos, la detección de casos geométricos imposibles, la geometría de los QR generados por el servidor, la lectura de la ficha y las reglas de conexión segura.
 
 ```powershell
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+.\gradlew.bat :app:testDebugUnitTest
 ```
 
-El APK original se genera en `app/build/outputs/apk/debug/app-debug.apk`. `build.ps1` también lo copia a `Builds/HospitalAR-Kotlin.apk`. Para generar la variante HTTPS: `gradlew.bat :app:assembleRelease`; su APK se genera sin firmar y requiere una clave propia para distribuirlo.
-
-## Arquitectura
-
-El código sigue las mismas capas que el backend:
-
-- `data/dto`: una clase por respuesta o pedido del servidor, con sufijo `DTO` y los mismos nombres de campo que el JSON (`desdeJson` / `aJson`).
-- `data/dto/adapter`: convierten un DTO en el modelo que usa la pantalla (`BaseAdapter.aModelo`).
-- `data/model`: modelos de pantalla (`ClinicalRecord`, `PatientHistory`, `UserProfile`…).
-- `service`: un servicio por recurso (`QrScanService`, `AuthService`, `PatientRecordService`) sobre un `HttpClient` común que traduce los errores HTTP a `ErrorServiceException`.
-- `error`, `util`, `security`: errores, validación de la URL de la API y sesión (local u OIDC).
-- `ui` y `ar`: pantallas y realidad aumentada; no arman pedidos HTTP ni leen JSON.
-
-Los métodos nuevos llevan nombres en español; los nombres de campos siguen el contrato del backend.
-
-## Verificación
-
-Las pruebas cubren la recuperación de escala/pose con puntos calibrados, la detección de geometría degenerada, las referencias de los QR del servidor, los siete módulos del DTO, camas sin paciente y la política de URLs. `LiveBackendTest` consulta por HTTP una instancia real de Spring Boot cuando se configura `HOSPITAL_AR_TEST_API`; usa el QR de la cama inicial del perfil local y comprueba también un QR inexistente.
+Con el backend en marcha también se puede probar la integración real:
 
 ```powershell
 $env:HOSPITAL_AR_TEST_API='http://127.0.0.1:8080/api/v1'
 .\gradlew.bat :app:testDebugUnitTest --rerun-tasks
 ```
 
-La compilación y las pruebas de servidor no reemplazan la comprobación en teléfono. Para validar el anclaje: enfocar un QR impreso con la medida configurada, trasladar y girar el celular, acercarse y alejarse, mover el papel, tapar el QR y volver a mostrarlo. Comprobar también que otro QR carga otra cama, que un QR revocado muestra error y que no se pierde información al recorrer páginas largas.
-
-El proyecto original está destinado a un trabajo académico con datos ficticios. Esta implementación conserva ese alcance.
+El anclaje se valida en el teléfono: enfocar un QR impreso con la medida configurada, girar el celular, acercarse y alejarse, mover el papel, tapar el código y volver a mostrarlo. Comprobar también que otro QR carga otra cama y que un QR revocado muestra un error.
