@@ -1,9 +1,9 @@
-package com.hospitalar.android.data
+package com.hospitalar.android.util
 
 import java.net.URI
 
 object EndpointPolicy {
-    fun validate(raw: String, debug: Boolean): String {
+    fun validar(raw: String, debug: Boolean): String {
         val uri = try { URI(raw.trim().trimEnd('/')) } catch (_: Exception) { error("URL inválida.") }
         require(uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null) {
             "Ingresá una URL sin credenciales, parámetros ni fragmentos."

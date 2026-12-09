@@ -64,6 +64,22 @@ Si se enfoca el QR de otra cama, la tarjeta anterior se descarta y se carga la n
 - La versión de distribución (`release`) exige conexión HTTPS y bloquea las capturas de pantalla. La versión de desarrollo las permite y acepta HTTP sólo dentro de la red local.
 - En el modo de producción, el inicio de sesión se hace con el navegador del sistema contra un proveedor de identidad (OpenID Connect con PKCE), de modo que la app nunca ve la contraseña.
 
+## Cómo está organizado el código
+
+El código sigue las mismas capas que el backend, de modo que cada parte tiene una sola responsabilidad:
+
+| Paquete | Responsabilidad |
+|---|---|
+| `ar` | La realidad aumentada: lectura del QR, cálculo de la pose, estabilización y dibujo de la escena. |
+| `ui` | Las pantallas y la tarjeta 3D. Ni `ui` ni `ar` arman pedidos al servidor ni leen JSON. |
+| `service` | Un servicio por recurso del servidor (`QrScanService`, `AuthService`, `PatientRecordService`), todos sobre un `HttpClient` común que traduce los errores HTTP a `ErrorServiceException`. |
+| `data/dto` | Una clase por pedido o respuesta del servidor, con sufijo `DTO` y los mismos campos que el JSON. |
+| `data/dto/adapter` | Convierten cada DTO en el modelo que usa la pantalla. |
+| `data/model` | Los modelos de pantalla: `ClinicalRecord`, `PatientHistory`, `UserProfile`, etc. |
+| `security`, `error`, `util` | La sesión (local u OIDC), los errores y la validación de la dirección del servidor. |
+
+Los métodos nuevos llevan nombres en español; los nombres de los campos siguen el contrato del backend.
+
 ## Instalación
 
 Requisitos: un teléfono compatible con ARCore, con Android 8 o posterior y Google Play Services para RA actualizado.
