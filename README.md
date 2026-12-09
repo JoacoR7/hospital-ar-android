@@ -1,23 +1,10 @@
 # Hospital AR — App móvil de realidad aumentada
 
+App móvil del sistema Hospital AR. La descripción general del sistema, sus componentes y los perfiles de usuario está en el README de [`hospital-ar-backend`](https://github.com/JoacoR7/hospital-ar-backend).
+
 ## ¿Qué hace la app?
 
-Hospital AR permite consultar la información de un paciente internado usando **realidad aumentada**. Cada cama tiene pegado un código QR. Un médico o enfermero apunta la cámara del celular a ese código y la app muestra, **sobre el QR y en el espacio real**, una tarjeta 3D con los datos del paciente que ocupa la cama.
-
-La tarjeta no es un dibujo fijo sobre la pantalla: queda **anclada al papel**. Si el usuario se mueve alrededor de la cama, se acerca o se aleja, la tarjeta se ve en perspectiva y conserva su tamaño real, como si fuera un cartel físico apoyado sobre el código.
-
-```
-   Cama con QR            Cámara del celular               Pantalla
-  ┌───────────┐         ┌───────────────────┐       ┌───────────────────────┐
-  │  ▓▓ ▓ ▓▓  │ ──────▶ │ 1. Lee el QR      │       │   ┌───────────────┐   │
-  │  ▓ ▓▓ ▓▓  │         │ 2. Calcula dónde  │ ────▶ │   │ Ana Pérez     │   │
-  │  ▓▓ ▓ ▓▓  │         │    está en 3D     │       │   │ Signos vitales│   │
-  └───────────┘         │ 3. Pide los datos │       │   └───────▲───────┘   │
-                        │    al servidor    │       │       ▓▓ ▓ ▓▓ (QR)    │
-                        └───────────────────┘       └───────────────────────┘
-```
-
-La app no guarda datos clínicos: los pide al servidor (`hospital-ar-backend`) cada vez que reconoce un QR, por lo que siempre muestra la información actualizada.
+La app reconoce el código QR de una cama y muestra sobre él una tarjeta 3D con la ficha del paciente. La tarjeta no es un dibujo fijo sobre la pantalla: queda **anclada al papel**. Si el usuario se mueve alrededor de la cama, se acerca o se aleja, la tarjeta se ve en perspectiva y conserva su tamaño real, como si fuera un cartel físico apoyado sobre el código.
 
 ## Cómo funciona la realidad aumentada
 
@@ -57,18 +44,9 @@ Las mediciones de una sola imagen tienen ruido y, sin tratamiento, la tarjeta "t
 
 La imagen de la cámara y la tarjeta 3D se dibujan con **OpenGL ES**. La tarjeta es un plano con escala física, renderizado con la misma perspectiva que la cámara real, para que quede integrado con lo que el usuario ve.
 
-## Qué ve cada perfil
+## Perfiles
 
-Al iniciar sesión, la app muestra el usuario y su perfil. Pueden usarla médicos y enfermeros; el administrador trabaja sólo desde el panel web.
-
-| | Médico | Enfermero |
-|---|---|---|
-| Resumen, signos vitales, patologías, evolución, tratamiento e indicaciones | Sí | Sí |
-| Estudios positivos | Sí | No |
-| Historia clínica y archivos adjuntos | Completa | Sólo notas de enfermería y archivos generales |
-| Exportar la historia en PDF | Sí | No |
-
-El filtrado lo hace el servidor: la app sólo recibe lo que el perfil puede ver. La app es de consulta; la carga de datos se hace desde el panel web.
+Pueden usarla médicos y enfermeros; el administrador trabaja sólo desde el panel web. Al iniciar sesión, la app muestra el usuario y su perfil, y oculta lo que ese perfil no puede ver (por ejemplo, enfermería no tiene **Estudios positivos** ni **Historia en PDF**). La app es de consulta: la carga de datos se hace desde el panel web.
 
 ## Uso
 
@@ -81,7 +59,6 @@ Si se enfoca el QR de otra cama, la tarjeta anterior se descarta y se carga la n
 
 ## Seguridad y privacidad
 
-- El QR **no contiene datos del paciente**: sólo un identificador que el servidor canjea por la ficha si el usuario tiene permiso.
 - Las fichas y las credenciales se mantienen **sólo en memoria**. No se guardan en el teléfono ni se escriben en los registros del sistema.
 - Los PDF se abren desde un archivo temporal privado que se elimina al cerrar el visor.
 - La versión de distribución (`release`) exige conexión HTTPS y bloquea las capturas de pantalla. La versión de desarrollo las permite y acepta HTTP sólo dentro de la red local.
@@ -96,7 +73,7 @@ Requisitos: un teléfono compatible con ARCore, con Android 8 o posterior y Goog
 3. Abrir **Hospital AR · Kotlin**, permitir el uso de la cámara y entrar en **Ajustes**.
 4. Cargar la dirección del servidor, por ejemplo `http://192.168.1.6:8080/api/v1`, reemplazando la IP por la de la PC. Con el teléfono conectado por USB también se puede usar `adb reverse tcp:8080 tcp:8080` y la dirección `http://127.0.0.1:8080/api/v1`.
 5. Cargar el **tamaño del lado del QR impreso, incluido su margen blanco** (10 cm por defecto). Usar el PNG o SVG descargado del panel web sin recortar el margen: de esta medida depende que la tarjeta tenga la escala correcta.
-6. Guardar e ingresar con un usuario médico o enfermero, por ejemplo `medico.rivas` / `MedicoDemo-2026!` o `enfermero.luna` / `EnfermeroDemo-2026!`.
+6. Guardar e ingresar con un usuario médico o enfermero (los usuarios de prueba están en el README del backend).
 
 En el modo de producción, en lugar de usuario y contraseña se configura el proveedor de identidad (dirección HTTPS y el cliente `hospital-ar-mobile`) y se pulsa **Iniciar sesión**.
 
